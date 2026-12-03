@@ -9,6 +9,7 @@ import {
   autoScalingEnabled,
   dueFindings,
   findingKey,
+  readSmtpSettings,
   renderAttentionEmail,
   stampSent,
   type AttentionDatabase,
@@ -136,20 +137,64 @@ test("the digest names each finding and escapes HTML", () => {
     }),
     new Date("2026-11-17T04:42:00.000Z")
   );
-  assert.equal(mail.subject, "AAA: 2 resources need attention");
+  assert.equal(mail.subject, "AAA: 1 to act on");
   assert.match(mail.html, /All About AWS/);
   assert.match(mail.html, /#f6f7f9/);
   assert.match(mail.html, /web &lt;prod&gt;/);
   assert.equal(mail.html.includes("web <prod>"), false);
   assert.match(mail.html, /Disk 81%/);
+  assert.match(mail.html, /under-provisioned/);
   assert.match(mail.html, /CPU 90%/);
+  assert.match(mail.html, /i-web/);
   assert.match(mail.html, /ap-south-1/);
-  assert.match(mail.text, /web <prod>/);
+  assert.match(mail.html, /Auto-scaling enabled/);
+  assert.match(mail.text, /web <prod>  i-web/);
   assert.match(mail.text, /Under-provisioned/);
-  assert.match(mail.text, /Disk at or above 80%/);
-  assert.match(mail.text, /Scanned 2026-11-17 04:42 UTC/);
+  assert.match(mail.text, /Disk at or above 80%  1/);
+  assert.match(mail.text, /Auto-scaling enabled  0/);
+  assert.match(mail.text, /Scanned 2026-11-17 04:42 UTC. CPU is the 7-day average./);
   assert.equal(mail.html.toLowerCase().includes("progress"), false);
   assert.equal(/#[0-9a-f]*[7]c3aed/i.test(mail.html), false);
+});
+
+test("quiet servers stay in a region-sorted table without instance ids", () => {
+  const mail = renderAttentionEmail(
+    [
+      {
+        id: "i-hot",
+        name: "UMCA-Prod",
+        type: "Server",
+        region: "eu-central-1",
+        reason: "under-provisioned",
+        value: "CPU 100%",
+      },
+      {
+        id: "i-quiet-west",
+        name: "Arizona",
+        type: "Server",
+        region: "us-west-2",
+        reason: "over-provisioned",
+        value: "CPU 3%",
+      },
+      {
+        id: "i-quiet-east",
+        name: "CSIRO",
+        type: "Server",
+        region: "ap-southeast-2",
+        reason: "over-provisioned",
+        value: "CPU 1%",
+      },
+    ],
+    new Date("2026-12-02T12:36:00.000Z")
+  );
+  assert.equal(mail.subject, "AAA: 1 to act on, 2 are quiet");
+  assert.match(mail.text, /UMCA-Prod  i-hot/);
+  assert.equal(mail.text.includes("i-quiet-west"), false);
+  assert.equal(mail.html.includes("i-quiet-east"), false);
+  const quietAt = mail.text.indexOf("Over-provisioned\n");
+  const csiro = mail.text.indexOf("CSIRO", quietAt);
+  const arizona = mail.text.indexOf("Arizona", quietAt);
+  assert.ok(quietAt >= 0 && csiro > quietAt && arizona > csiro);
 });
 
 test("the same resource and reason is skipped for 24 hours", () => {
@@ -171,4 +216,64 @@ test("alert recipient defaults to its@krishagni.com and From stays empty until s
   assert.deepEqual(alertEmailTo(" ops@example.com "), ["ops@example.com"]);
   assert.equal(alertEmailFrom(undefined), "");
   assert.equal(alertEmailFrom(" aaa@krishagni.com "), "aaa@krishagni.com");
+});
+
+test("smtp settings use port 587 without implicit TLS unless the port is 465", () => {
+  const ready = readSmtpSettings({
+    SMTP_HOST: "smtp.example.com",
+    SMTP_USER: "mailer",
+    SMTP_PASSWORD: "secret-value",
+    ALERT_EMAIL_FROM: "aaa@krishagni.com",
+  });
+  assert.ok("settings" in ready);
+  if (!("settings" in ready)) return;
+  assert.equal(ready.settings.host, "smtp.example.com");
+  assert.equal(ready.settings.port, 587);
+  assert.equal(ready.settings.secure, false);
+  assert.equal(ready.settings.requireTls, true);
+  assert.deepEqual(ready.settings.to, [DEFAULT_ALERT_EMAIL_TO]);
+  assert.equal(ready.settings.auth?.user, "mailer");
+  assert.equal(ready.settings.auth?.password, "secret-value");
+
+  const implicit = readSmtpSettings({
+    SMTP_HOST: "smtp.example.com",
+    SMTP_PORT: "465",
+    SMTP_USER: "mailer",
+    SMTP_PASSWORD: "secret-value",
+    ALERT_EMAIL_FROM: "aaa@krishagni.com",
+  });
+  assert.ok("settings" in implicit);
+  if (!("settings" in implicit)) return;
+  assert.equal(implicit.settings.secure, true);
+  assert.equal(implicit.settings.requireTls, false);
+
+  const submission = readSmtpSettings({
+    SMTP_HOST: "smtp.example.com",
+    SMTP_PORT: "587",
+    SMTP_SECURE: "true",
+    SMTP_USER: "mailer",
+    SMTP_PASSWORD: "secret-value",
+    ALERT_EMAIL_FROM: "aaa@krishagni.com",
+  });
+  assert.ok("settings" in submission);
+  if (!("settings" in submission)) return;
+  assert.equal(submission.settings.secure, false);
+  assert.equal(submission.settings.requireTls, true);
+});
+
+test("smtp settings explain what is missing without repeating the password", () => {
+  const missing = readSmtpSettings({ SMTP_PASSWORD: "secret-value" });
+  assert.ok("warning" in missing);
+  if (!("warning" in missing)) return;
+  assert.match(missing.warning, /SMTP_HOST/);
+  assert.equal(missing.warning.includes("secret-value"), false);
+
+  const half = readSmtpSettings({
+    SMTP_HOST: "smtp.example.com",
+    SMTP_USER: "mailer",
+    ALERT_EMAIL_FROM: "aaa@krishagni.com",
+  });
+  assert.ok("warning" in half);
+  if (!("warning" in half)) return;
+  assert.match(half.warning, /SMTP_USER and SMTP_PASSWORD/);
 });

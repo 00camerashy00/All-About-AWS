@@ -3,23 +3,21 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SESClient, SendEmailCommand } from "@aws-sdk/client-ses";
-import { accountClientConfig } from "@/lib/aws";
-import { getAccount } from "@/lib/account-store";
+import nodemailer from "nodemailer";
 import {
   ATTENTION_DEDUP_MS,
-  alertEmailFrom,
-  alertEmailRegion,
-  alertEmailTo,
   attentionFindings,
   dueFindings,
+  readSmtpSettings,
   renderAttentionEmail,
   stampSent,
   type AttentionAsg,
   type AttentionDatabase,
   type AttentionFinding,
   type AttentionInstance,
-} from "@/lib/attention";
+  type AttentionMail,
+  type SmtpSettings,
+} from "./attention";
 
 export interface AttentionMailResult {
   sent: boolean;
@@ -37,7 +35,13 @@ const globalStore = globalThis as typeof globalThis & {
   __awsDashAttentionFile?: string;
 };
 
-export async function notifyAttention(scan: AttentionScan, now = Date.now()): Promise<AttentionMailResult> {
+export type MailDeliver = (message: AttentionMail, settings: SmtpSettings) => Promise<void>;
+
+export async function notifyAttention(
+  scan: AttentionScan,
+  now = Date.now(),
+  deliver: MailDeliver = deliverSmtp
+): Promise<AttentionMailResult> {
   const findings = attentionFindings(scan);
   if (findings.length === 0) return { sent: false };
 
@@ -45,48 +49,23 @@ export async function notifyAttention(scan: AttentionScan, now = Date.now()): Pr
   const due = dueFindings(findings, book, now);
   if (due.length === 0) return { sent: false };
 
-  const from = alertEmailFrom(process.env.ALERT_EMAIL_FROM);
-  const to = alertEmailTo(process.env.ALERT_EMAIL_TO);
-  if (!from.includes("@") || to.length === 0 || to.some((address) => !address.includes("@"))) {
-    console.warn("attention email not sent: sender not configured");
-    return {
-      sent: false,
-      warning: "ALERT_EMAIL_FROM is not set to a sender address, so the attention email was not sent. The scan completed.",
-    };
+  const smtp = readSmtpSettings(process.env);
+  if ("warning" in smtp) {
+    console.warn("attention email not sent: smtp not configured");
+    return { sent: false, warning: smtp.warning };
   }
 
   const message = renderAttentionEmail(due, new Date(now));
   try {
-    const account = getAccount();
-    if (!account) {
-      console.warn("attention email not sent: no account");
-      return {
-        sent: false,
-        warning: "AWS credentials were not available, so the attention email was not sent. The scan completed.",
-      };
-    }
-    const region = alertEmailRegion(process.env.ALERT_EMAIL_REGION) || account.region;
-    const ses = new SESClient(accountClientConfig(region));
-    await ses.send(
-      new SendEmailCommand({
-        Source: from,
-        Destination: { ToAddresses: to },
-        Message: {
-          Subject: { Data: message.subject, Charset: "UTF-8" },
-          Body: {
-            Text: { Data: message.text, Charset: "UTF-8" },
-            Html: { Data: message.html, Charset: "UTF-8" },
-          },
-        },
-      }),
-      { abortSignal: AbortSignal.timeout(15000) }
-    );
+    await deliver(message, smtp.settings);
   } catch (error) {
     const name = (error as { name?: string })?.name ?? "error";
-    console.warn("attention email not sent:", name);
+    const code = (error as { code?: string })?.code;
+    const reason = code || name;
+    console.warn("attention email not sent:", reason);
     return {
       sent: false,
-      warning: `Amazon SES could not send the attention email (${name}). The scan completed.`,
+      warning: `SMTP could not send the attention email (${reason}). The scan completed.`,
     };
   }
 
@@ -152,6 +131,35 @@ function dedupFile(): string {
 export function resetAttentionMailState() {
   globalStore.__awsDashAttentionSent = {};
   globalStore.__awsDashAttentionFile = undefined;
+}
+
+export function useAttentionDedupFile(file: string) {
+  globalStore.__awsDashAttentionSent = {};
+  globalStore.__awsDashAttentionFile = file;
+}
+
+async function deliverSmtp(message: AttentionMail, settings: SmtpSettings): Promise<void> {
+  const transport = nodemailer.createTransport({
+    host: settings.host,
+    port: settings.port,
+    secure: settings.secure,
+    requireTLS: settings.requireTls,
+    auth: settings.auth ? { user: settings.auth.user, pass: settings.auth.password } : undefined,
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 15_000,
+  });
+  try {
+    await transport.sendMail({
+      from: settings.from,
+      to: settings.to,
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+    });
+  } finally {
+    transport.close();
+  }
 }
 
 export type { AttentionFinding };

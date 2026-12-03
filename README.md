@@ -52,6 +52,43 @@ To change the port or the keys:
 ./scripts/up.sh --setup
 ```
 
+Run these from the repo root, in the same directory as `docker-compose.yml`. They use the `.env` file that `./scripts/up.sh` created. A restart clears the in-memory scan, so press Rescan again for live data.
+
+```bash
+# Start the existing container
+docker compose up -d
+
+# Rebuild the image after code changes, then recreate the container
+docker compose up -d --build
+
+# Stop the container and leave it in place
+docker compose stop
+
+# Start a stopped container without rebuilding
+docker compose start
+
+# Restart the running container
+docker compose restart
+
+# Stop and remove the container and its network. The image and .env stay.
+docker compose down
+
+# Status, including healthy or unhealthy
+docker compose ps
+
+# App health. Expect HTTP/1.1 200 and a body of ok.
+curl -sS http://127.0.0.1:${APP_PORT:-3003}/api/health
+
+# Follow logs. Ctrl-C stops following and leaves the container running.
+docker compose logs -f dashboard
+```
+
+`docker compose ps` should show the dashboard on port 3003. If that list is empty while something is already listening on 3003, the CLI is pointed at a different engine, often Docker Desktop. Point it at the engine on this machine, then run the commands above again:
+
+```bash
+export DOCKER_HOST=unix:///var/run/docker.sock
+```
+
 ## Data
 
 The dashboard starts on demo data from `lib/mock-data.ts` until `.env.local` has `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_REGION`. Temporary keys (access key starting with `ASIA`) also need `AWS_SESSION_TOKEN`. The file is loaded by the server and the secret is never sent to the browser.
