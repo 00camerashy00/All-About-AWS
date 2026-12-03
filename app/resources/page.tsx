@@ -516,21 +516,14 @@ export default function ResourcesPage() {
   const [inv, setInv] = useState<Inventory | null>(null);
   const [loading, setLoading] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
-  const [mailWarning, setMailWarning] = useState<string | null>(null);
-
   const openTab = (next: Tab) => setTab((current) => (current === next ? null : next));
 
   const load = useCallback(async (refresh: boolean) => {
-    if (refresh) {
-      setLoading(true);
-      setMailWarning(null);
-    }
+    if (refresh) setLoading(true);
     setLiveError(null);
     try {
       const res = await fetch(refresh ? "/api/resources?refresh=1" : "/api/resources");
       const json = await res.json();
-      const warning = typeof json.attentionMail?.warning === "string" ? json.attentionMail.warning : null;
-      setMailWarning(warning);
       if (res.ok && json.live) setInv(json as Inventory);
       else if (json.error === "not_scanned" || json.error === "sync_disabled") setInv(null);
       else
@@ -542,7 +535,6 @@ export default function ResourcesPage() {
         );
     } catch {
       setLiveError("Couldn't read the live inventory. Showing demo data.");
-      setMailWarning(null);
     } finally {
       if (refresh) setLoading(false);
     }
@@ -562,7 +554,6 @@ export default function ResourcesPage() {
       setInv(null);
       setLoading(false);
       setLiveError(null);
-      setMailWarning(null);
       return;
     }
     load(false);
@@ -766,12 +757,6 @@ export default function ResourcesPage() {
           <InsightBanner tone="warn" title="Live data unavailable" body={liveError} />
         </div>
       )}
-      {!loading && mailWarning && (
-        <div className="mb-3">
-          <InsightBanner tone="warn" title="Attention email was not sent" body={mailWarning} />
-        </div>
-      )}
-
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Servers" value={`${serverTotal}`} caption={serverCaption} tone="slate" icon={Server} active={tab === "servers"} onClick={() => openTab("servers")} />
         <StatCard label="Databases" value={`${dbTotal}`} caption={`${dbOk} ${databasesLive && inv ? "available" : "need no decision"}`} tone="amber" icon={Database} active={tab === "databases"} onClick={() => openTab("databases")} />

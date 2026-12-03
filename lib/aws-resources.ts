@@ -38,6 +38,7 @@ import {
 import { DescribeFileSystemsCommand, EFSClient } from "@aws-sdk/client-efs";
 import { DescribeServerCommand, ListServersCommand, TransferClient } from "@aws-sdk/client-transfer";
 import { accountClientConfig } from "@/lib/aws";
+import { countsAsDataDisk } from "@/lib/disk-mount";
 import { autoScalingEnabled } from "@/lib/attention";
 import { RDS_MAX_CONNECTIONS } from "@/lib/monitoring-config";
 
@@ -334,6 +335,7 @@ async function diskUsedForInstances(region: string, ids: string[]): Promise<Map<
       for (const metric of res.Metrics ?? []) {
         const instanceId = metric.Dimensions?.find((dimension) => dimension.Name === "InstanceId")?.Value;
         if (!instanceId || !wanted.has(instanceId)) continue;
+        if (!countsAsDataDisk(metric.Dimensions ?? [])) continue;
         const dimensions: { Name: string; Value: string }[] = [];
         for (const dimension of metric.Dimensions ?? []) {
           if (dimension.Name && dimension.Value) dimensions.push({ Name: dimension.Name, Value: dimension.Value });

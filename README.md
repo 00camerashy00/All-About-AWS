@@ -46,6 +46,8 @@ The first run asks which host port to publish (default 3003) and whether to stor
 
 The container always listens on port 3003. Only the published host port changes. `restart: unless-stopped` brings that container back after a crash or a reboot. A restart does not repeat the last Rescan.
 
+Attention mail is sent by the running container, not by Rescan. Every day at 6:00 IST, ITS receives one mail per resource that needs action. On Mondays at the same time, the overview goes to the weekly address. If the container was down at 6:00 and comes back later that day, that day's mail still goes out once.
+
 To change the port or the keys:
 
 ```bash

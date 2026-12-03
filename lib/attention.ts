@@ -1,4 +1,4 @@
-// Findings that AAA emails after a live scan. Pure: no AWS calls and no mail.
+// Findings for the Monday overview and the daily resource alerts. Pure: no AWS calls and no mail.
 
 import { ec2Provision, rdsProvision } from "./provision";
 
@@ -297,7 +297,7 @@ export function renderAttentionEmail(findings: readonly AttentionFinding[], scan
   const headline = headlineFor(actOn.length, quiet.length);
   const subject = `AAA: ${headline}`;
   const when = `Scanned ${scannedAt.toISOString().slice(0, 16).replace("T", " ")} UTC. CPU is the 7-day average.`;
-  const footer = "The same resource and reason is not emailed again for 24 hours. AAA reads your account and does not change it.";
+  const footer = "Sent on Mondays at 6:00 IST. AAA reads your account and does not change it.";
   const counts: Array<[string, number]> = [
     ["Disk at or above 80%", countReason(findings, "disk-space")],
     ["Under-provisioned", countReason(findings, "under-provisioned")],
@@ -377,7 +377,7 @@ function groupFindings(findings: readonly AttentionFinding[]): Array<{ findings:
   return groups;
 }
 
-function isActOn(finding: AttentionFinding): boolean {
+export function isActOn(finding: AttentionFinding): boolean {
   return finding.reason === "disk-space" || finding.reason === "under-provisioned" || finding.reason === "auto-scaling";
 }
 
